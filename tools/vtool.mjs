@@ -113,11 +113,19 @@ function replaceGuarded(line, key, val) {
   }
   return { s: out, n };
 }
+// ---------- 同形异读（给 TTS：前端按词典选读音，这类必错） ----------
+// 只放「前端确实读错、且读法唯一」的词；判据与实测证据见 references/11-同形异读.md。
+// 「看上下文判断」的那些（開いた窓／何分…）不在这里，交给 tools/yomi.py 扫描。
+const KANA_FIX = [
+  ['弾ける', 'ひける'],        // 前端读 はじける；同族的 弾く／弾けない 读得对，别加
+  ['春日影', 'はるひかげ'],     // 曲名；前端读 かすがかげ / しゅんじつかげ
+  ['お腹空いた', 'おなかすいた'], // 前端读 おなかあいた；席・時間的「空いた」是 あいた，正确
+];
 function cmdRead() {
   if (opt.in) {
     const src = fs.readFileSync(opt.in, 'utf8');
-    let out = src, n = 0;
-    // 每行只改「说话人：」之后的部分——说话人标记是给作者看的，不该被动
+    let out = src, n = 0, m = 0;
+    // 每行只改「说话人：」之后的部分——说话人标记是给创作者看的，不该被动
     out = out.split('\n').map((line) => {
       const i = line.search(/[：:]/);
       const head = i >= 0 ? line.slice(0, i + 1) : '';
@@ -127,21 +135,29 @@ function cmdRead() {
         const r = replaceGuarded(body, k, v);
         body = r.s; n += r.n;
       }
+      for (const [k, v] of KANA_FIX) {          // 同形异读按整词替换，不做邻字守卫
+        const c = body.split(k).length - 1;
+        if (c) { body = body.split(k).join(v); m += c; }
+      }
       return head + body;
     }).join('\n');
     const dst = opt.out || opt.in.replace(/(\.[^.\\/]+)?$/, '_注音$1');
     fs.writeFileSync(dst, out, 'utf8');
-    console.log(`已写出 ${dst}（替换 ${n} 处）`);
+    console.log(`已写出 ${dst}（名字 ${n} 处，同形异读 ${m} 处）`);
     console.log('注意：只改了「：」之后的台词，说话人标记与标点原样；换完请抽听 1~2 句，异常处改回汉字或加空格。');
+    console.log('同形异读表列不全：交稿前再跑一遍 `yomi.py <稿> --check`（需要 pyopenjtalk）。');
     return;
   }
-  console.log('注音表（写法 → 假名）　给 TTS 用：内容不改，只改写法');
-  console.log('写法\t假名');
+  console.log('注音表　给 TTS 用：内容不改，只改写法（详见 references/11-同形异读.md）');
+  console.log('\n【名字】写法\t假名');
   for (const [k, v] of READING.slice().sort((a, b) => a[0].localeCompare(b[0], 'ja'))) console.log(`${k}\t${v}`);
+  console.log('\n【同形异读】写法\t假名\t（表列不全，交稿前用 tools/yomi.py 扫一遍）');
+  for (const [k, v] of KANA_FIX) console.log(`${k}\t${v}`);
   console.log('\n用法： node vtool.mjs read --in 台词稿.txt --out 台词稿_注音.txt');
   console.log('注意：① 假名写法（そよ/あられ/ののか/なつめ/まほろ/にゃむ/ユノ）不必再动；');
-  console.log('      ② 长音「ー」不能省（ムーコ ≠ ムコ）；③ 只换名字，别整句改写；');
-  console.log('      ④ 单字名（燈/睦/律/凪/蛍/要/藤）只在「左边不是汉字」时才换，避免误伤 必要・法律・要点。');
+  console.log('      ② 长音「ー」不能省（ムーコ ≠ ムコ）；③ 只换写法，别整句改写；');
+  console.log('      ④ 单字名（燈/睦/律/凪/蛍/要/藤）只在「左边不是汉字」时才换，避免误伤 必要・法律・要点；');
+  console.log('      ⑤ 同形异读只换会读错的形态（弾ける），同族读得对的（弾く／弾けない）不要动。');
 }
 
 // ---------- 读表 ----------
